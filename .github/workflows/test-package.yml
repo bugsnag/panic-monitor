@@ -58,7 +58,10 @@ jobs:
       uses: msys2/setup-msys2@v2
       with:
         msystem: MINGW64
+        # setup-ruby already installed its own MSYS2 at <temp>\msys64, so use a separate location
+        location: ${{ runner.temp }}\msys2-mingw64
         update: false
+        suppress-deprecation-warnings: msystem-mingw64
         install: mingw-w64-x86_64-gcc
     - name: run integration tests
       working-directory: go/src/github.com/bugsnag/panic-monitor/v2
