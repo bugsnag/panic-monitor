@@ -45,15 +45,40 @@ jobs:
     - name: set up ruby (for integration env)
       uses: ruby/setup-ruby@v1
       with:
-        ruby-version: '2.6'
+        ruby-version: '3.2'
         working-directory: go/src/github.com/bugsnag/panic-monitor/v2
     - name: install integration dependencies
       working-directory: go/src/github.com/bugsnag/panic-monitor/v2
       run: |
         bundle config path rubydeps/bundle
         bundle install --jobs 4 --retry 3 --quiet
+    - name: set up MSVCRT MinGW toolchain (for cgo fixture on Windows)
+      if: matrix.os == 'windows'
+      id: mingw
+      shell: pwsh
+      run: |
+        # Go <= 1.19 ships a prebuilt runtime/cgo linked against MSVCRT, which cannot link with
+        # the UCRT gcc that setup-ruby (Ruby >= 3.1) puts on PATH, so use a standalone MSVCRT gcc.
+        $ErrorActionPreference = 'Stop'
+        $ProgressPreference = 'SilentlyContinue'  # progress bar makes Invoke-WebRequest very slow
+        $archive = "$env:RUNNER_TEMP\mingw-msvcrt.7z"
+        $dest = "$env:RUNNER_TEMP\mingw-msvcrt"
+        Invoke-WebRequest -Uri "https://github.com/niXman/mingw-builds-binaries/releases/download/13.2.0-rt_v11-rev1/x86_64-13.2.0-release-posix-seh-msvcrt-rt_v11-rev1.7z" -OutFile $archive
+        # Call the runner's 7-Zip by full path: setup-ruby puts its MSYS2 usr\bin on PATH, where
+        # "7z" is a shell script that PowerShell cannot run.
+        $sevenZip = "$env:ProgramFiles\7-Zip\7z.exe"
+        if (-not (Test-Path $sevenZip)) { throw "7-Zip not found at $sevenZip" }
+        & $sevenZip x -y "-o$dest" $archive | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "7-Zip failed to extract $archive (exit code $LASTEXITCODE)" }
+        $gcc = "$dest\mingw64\bin\gcc.exe"
+        if (-not (Test-Path $gcc)) { throw "gcc not found at $gcc after extraction" }
+        & $gcc --version
+        if ($LASTEXITCODE -ne 0) { throw "gcc --version failed (exit code $LASTEXITCODE)" }
+        Add-Content -Path $env:GITHUB_OUTPUT -Value "gcc=$gcc"
     - name: run integration tests
       working-directory: go/src/github.com/bugsnag/panic-monitor/v2
+      env:
+        CC: ${{ matrix.os == 'windows' && steps.mingw.outputs.gcc || 'gcc' }}
       run: bundle exec cucumber --color
 
 
