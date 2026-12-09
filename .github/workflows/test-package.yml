@@ -54,19 +54,22 @@ jobs:
         bundle install --jobs 4 --retry 3 --quiet
     - name: set up MSVCRT MinGW toolchain (for cgo fixture on Windows)
       if: matrix.os == 'windows'
-      id: msys2
-      uses: msys2/setup-msys2@v2
-      with:
-        msystem: MINGW64
-        # setup-ruby already installed its own MSYS2 at <temp>\msys64, so use a separate location
-        location: ${{ runner.temp }}\msys2-mingw64
-        update: false
-        suppress-deprecation-warnings: msystem-mingw64
-        install: mingw-w64-x86_64-gcc
+      id: mingw
+      shell: pwsh
+      run: |
+        # Go <= 1.19 ships a prebuilt runtime/cgo linked against MSVCRT, which cannot link with
+        # the UCRT gcc that setup-ruby (Ruby >= 3.1) puts on PATH, so use a standalone MSVCRT gcc.
+        $archive = "$env:RUNNER_TEMP\mingw-msvcrt.7z"
+        $dest = "$env:RUNNER_TEMP\mingw-msvcrt"
+        Invoke-WebRequest -Uri "https://github.com/niXman/mingw-builds-binaries/releases/download/13.2.0-rt_v11-rev1/x86_64-13.2.0-release-posix-seh-msvcrt-rt_v11-rev1.7z" -OutFile $archive
+        7z x -y "-o$dest" $archive | Out-Null
+        $gcc = "$dest\mingw64\bin\gcc.exe"
+        & $gcc --version
+        Add-Content -Path $env:GITHUB_OUTPUT -Value "gcc=$gcc"
     - name: run integration tests
       working-directory: go/src/github.com/bugsnag/panic-monitor/v2
       env:
-        CC: ${{ matrix.os == 'windows' && format('{0}\mingw64\bin\gcc.exe', steps.msys2.outputs.msys2-location) || 'gcc' }}
+        CC: ${{ matrix.os == 'windows' && steps.mingw.outputs.gcc || 'gcc' }}
       run: bundle exec cucumber --color
 
 
