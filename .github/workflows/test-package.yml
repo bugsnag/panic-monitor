@@ -52,8 +52,18 @@ jobs:
       run: |
         bundle config path rubydeps/bundle
         bundle install --jobs 4 --retry 3 --quiet
+    - name: set up MSVCRT MinGW toolchain (for cgo fixture on Windows)
+      if: matrix.os == 'windows'
+      id: msys2
+      uses: msys2/setup-msys2@v2
+      with:
+        msystem: MINGW64
+        update: false
+        install: mingw-w64-x86_64-gcc
     - name: run integration tests
       working-directory: go/src/github.com/bugsnag/panic-monitor/v2
+      env:
+        CC: ${{ matrix.os == 'windows' && format('{0}\mingw64\bin\gcc.exe', steps.msys2.outputs.msys2-location) || 'gcc' }}
       run: bundle exec cucumber --color
 
 
